@@ -11,6 +11,104 @@ let studentChartInstance = null;
 let allStudents = [];
 let currentIngestMode = "split_combined"; // 'split_combined' or 'multi_files'
 
+// --- API auth (compatible with local open mode + TALLUS_API_KEY deployments) ---
+const TALLUS_API_KEY_STORAGE = "tallus_api_key";
+const __tallusRawFetch = window.fetch.bind(window);
+let __tallusAuthPromptOpen = false;
+
+function getTallusApiKey() {
+    try {
+        return (localStorage.getItem(TALLUS_API_KEY_STORAGE) || "").trim();
+    } catch (_) {
+        return "";
+    }
+}
+
+function setTallusApiKey(key) {
+    try {
+        if (key) localStorage.setItem(TALLUS_API_KEY_STORAGE, key);
+        else localStorage.removeItem(TALLUS_API_KEY_STORAGE);
+    } catch (_) { /* ignore storage failures */ }
+}
+
+function tallusApiUrl(input) {
+    if (typeof input === "string") return input;
+    if (input && typeof input.url === "string") return input.url;
+    return "";
+}
+
+function isTallusProtectedApi(url) {
+    if (!url) return false;
+    try {
+        const path = url.startsWith("http") ? new URL(url).pathname : url.split("?")[0];
+        if (!path.startsWith("/api/")) return false;
+        return !/^\/api\/(health(\/|$)|auth\/)/.test(path);
+    } catch (_) {
+        return url.includes("/api/") && !url.includes("/api/health") && !url.includes("/api/auth/");
+    }
+}
+
+async function establishTallusApiSession(apiKey) {
+    const resp = await __tallusRawFetch("/api/auth/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ api_key: apiKey }),
+    });
+    if (!resp.ok) {
+        const detail = await resp.json().catch(() => ({}));
+        throw new Error(detail.detail || "Invalid API key");
+    }
+    setTallusApiKey(apiKey);
+    return resp.json();
+}
+
+async function promptTallusApiKeyOnce() {
+    if (__tallusAuthPromptOpen) return null;
+    __tallusAuthPromptOpen = true;
+    try {
+        const entered = window.prompt(
+            "This Tallus server requires an API key (TALLUS_API_KEY). Enter it to continue:"
+        );
+        if (!entered || !entered.trim()) return null;
+        const key = entered.trim();
+        await establishTallusApiSession(key);
+        return key;
+    } catch (err) {
+        window.alert(err.message || "API key rejected");
+        return null;
+    } finally {
+        __tallusAuthPromptOpen = false;
+    }
+}
+
+window.fetch = async function tallusFetch(input, init) {
+    const url = tallusApiUrl(input);
+    const options = init ? { ...init } : {};
+    if (isTallusProtectedApi(url)) {
+        const headers = new Headers(options.headers || (typeof input !== "string" && input.headers) || {});
+        const key = getTallusApiKey();
+        if (key && !headers.has("Authorization") && !headers.has("X-API-Key")) {
+            headers.set("Authorization", `Bearer ${key}`);
+        }
+        options.headers = headers;
+        if (!options.credentials) options.credentials = "same-origin";
+    }
+
+    let resp = await __tallusRawFetch(input, options);
+    if (isTallusProtectedApi(url) && resp.status === 401) {
+        const key = await promptTallusApiKeyOnce();
+        if (key) {
+            const headers = new Headers(options.headers || {});
+            headers.set("Authorization", `Bearer ${key}`);
+            options.headers = headers;
+            options.credentials = "same-origin";
+            resp = await __tallusRawFetch(input, options);
+        }
+    }
+    return resp;
+};
+
 function escapeHtml(str) {
     if (!str && str !== 0) return "";
     return String(str)

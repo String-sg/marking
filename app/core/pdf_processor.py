@@ -3,7 +3,7 @@ import io
 import json
 import base64
 from pathlib import Path
-from typing import List, Dict, Any, Tuple
+from typing import List, Dict, Any, Tuple, Optional
 from PIL import Image
 import pymupdf
 from app.core.config import PROCESSED_DIR

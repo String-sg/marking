@@ -1,13 +1,13 @@
-import os
 from pathlib import Path
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
-from app.core.config import BASE_DIR, PROCESSED_DIR, UPLOADS_DIR, REPORTS_DIR
+from app.core.config import PROCESSED_DIR, get_cors_allow_origins
+from app.core.auth import require_api_auth
 from app.core.db import init_db
 from app.core.ollama_client import ollama_client
-from app.api import assignments, students, submissions, grading, reports, google_classroom
+from app.api import assignments, students, submissions, grading, reports, google_classroom, auth as auth_api
 
 app = FastAPI(
     title="Tallus - Assessment & Analytics",
@@ -15,22 +15,26 @@ app = FastAPI(
     description="Privacy-First Local AI Marking & Feedback Workflow"
 )
 
-# Enable CORS for local testing
+# Explicit CORS allowlist (configurable via CORS_ALLOW_ORIGINS). No wildcard + credentials.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=get_cors_allow_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key", "Accept"],
 )
 
-# Include API Routers
-app.include_router(assignments.router)
-app.include_router(students.router)
-app.include_router(submissions.router)
-app.include_router(grading.router)
-app.include_router(reports.router)
-app.include_router(google_classroom.router)
+# Public auth helpers (session cookie for the same-origin UI)
+app.include_router(auth_api.router)
+
+# Protect all data/API routers at the router level
+_api_auth = [Depends(require_api_auth)]
+app.include_router(assignments.router, dependencies=_api_auth)
+app.include_router(students.router, dependencies=_api_auth)
+app.include_router(submissions.router, dependencies=_api_auth)
+app.include_router(grading.router, dependencies=_api_auth)
+app.include_router(reports.router, dependencies=_api_auth)
+app.include_router(google_classroom.router, dependencies=_api_auth)
 
 # Mount static asset directories
 static_dir = Path(__file__).resolve().parent / "static"
@@ -68,5 +72,3 @@ def serve_favicon():
     if favicon_file.exists():
         return FileResponse(favicon_file, headers={"Cache-Control": "no-cache, must-revalidate"})
     return FileResponse(static_dir / "logo.png")
-
-

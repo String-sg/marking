@@ -49,12 +49,25 @@ def get_client_secret_path() -> Optional[Path]:
     return None
 
 def save_client_secret_json(content: str) -> bool:
-    """Saves uploaded client_secret.json content."""
+    """Saves uploaded client_secret.json content after structural validation."""
     try:
         data = json.loads(content)
-        # Validate format
-        if "web" not in data and "installed" not in data:
-            raise ValueError("Invalid Google OAuth client secret format. Missing 'web' or 'installed' key.")
+        if not isinstance(data, dict):
+            raise ValueError("Invalid Google OAuth client secret format. Expected a JSON object.")
+
+        client_block = data.get("web") or data.get("installed")
+        if not isinstance(client_block, dict):
+            raise ValueError(
+                "Invalid Google OAuth client secret format. Missing 'web' or 'installed' object."
+            )
+
+        client_id = client_block.get("client_id")
+        client_secret = client_block.get("client_secret")
+        if not isinstance(client_id, str) or not client_id.strip():
+            raise ValueError("Invalid Google OAuth client secret format. Missing client_id.")
+        if not isinstance(client_secret, str) or not client_secret.strip():
+            raise ValueError("Invalid Google OAuth client secret format. Missing client_secret.")
+
         GOOGLE_DIR.mkdir(parents=True, exist_ok=True)
         with open(GOOGLE_CLIENT_SECRET_PATH, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2)

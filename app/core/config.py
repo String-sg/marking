@@ -29,3 +29,26 @@ OLLAMA_GRADING_WORKERS = int(os.getenv("OLLAMA_GRADING_WORKERS", "1"))
 # Server Config
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8250"))
+
+# Security — CORS allowlist (comma-separated). Never use "*" with credentials.
+_DEFAULT_CORS_ORIGINS = (
+    f"http://localhost:{PORT},"
+    f"http://127.0.0.1:{PORT},"
+    "http://localhost:3000,"
+    "http://127.0.0.1:3000"
+)
+
+
+def get_cors_allow_origins() -> list[str]:
+    """Explicit CORS origin allowlist from CORS_ALLOW_ORIGINS or localhost defaults."""
+    raw = os.getenv("CORS_ALLOW_ORIGINS", "").strip()
+    if not raw:
+        raw = _DEFAULT_CORS_ORIGINS
+    origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+    # Reject wildcard — incompatible with credentialed/cross-site hardening.
+    return [origin for origin in origins if origin != "*"]
+
+
+# API auth key (optional on localhost; required for non-local / fail-closed deploys)
+# Prefer TALLUS_API_KEY; API_KEY is accepted as an alias.
+TALLUS_API_KEY = (os.getenv("TALLUS_API_KEY") or os.getenv("API_KEY") or "").strip()

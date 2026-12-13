@@ -8,3 +8,5 @@ data/
 .DS_Store
 scratch*.py
 eval_scratch*.py
+.env
+.env.local
