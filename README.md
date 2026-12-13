@@ -67,6 +67,31 @@ In the upcoming phases, Tallus will expand its capabilities to include deep stud
 
 ---
 
+## 🔐 Security (CORS & API Auth)
+
+Tallus is designed for local-first use. API routes are protected as follows:
+
+| Mode | Behavior |
+|------|----------|
+| **Localhost (default)** | If `TALLUS_API_KEY` is unset, only loopback clients (`127.0.0.1` / `localhost`) can call protected APIs. No frontend changes needed. |
+| **LAN / tunnel / hosted** | Set `TALLUS_API_KEY` (see `.env.example`). Non-local access without a key is rejected (fail closed). |
+| **CORS** | Explicit allowlist via `CORS_ALLOW_ORIGINS` (comma-separated). Defaults to localhost origins on the app port. Wildcard `*` is rejected. |
+
+Send the key as `Authorization: Bearer <key>` or `X-API-Key: <key>`. The browser UI prompts once when a protected call returns 401, then stores a same-origin session cookie (so report download links keep working).
+
+`POST /api/google/upload-credentials` requires the same API auth and validates/size-limits the uploaded `client_secret.json`.
+
+Health checks (`/api/health`) and the Google OAuth callback remain public.
+
+```bash
+# Example: harden before enabling Cloudflare tunnel or LAN access
+export TALLUS_API_KEY="$(openssl rand -hex 32)"
+export CORS_ALLOW_ORIGINS="http://localhost:8250,http://127.0.0.1:8250"
+python run.py --tunnel
+```
+
+---
+
 ## ⚡ Quick Start
 
 ### 1. Prerequisites
@@ -241,13 +266,15 @@ Tallus/
 ├── app/
 │   ├── api/
 │   │   ├── assignments.py              # Assignment & rubric management endpoints
+│   │   ├── auth.py                     # API key session status / login / logout
 │   │   ├── google_classroom.py         # Google Classroom OAuth2 & sync endpoints
 │   │   ├── grading.py                  # Review station, grade overrides & approval
 │   │   ├── reports.py                  # Printable PDF & HTML report endpoints
 │   │   ├── students.py                 # Student roster, cohort trends & bulk edits
 │   │   └── submissions.py              # PDF upload, auto-split & pipeline triggers
 │   ├── core/
-│   │   ├── config.py                   # App configuration, directories & port 8250
+│   │   ├── auth.py                     # Bearer/API-key auth dependency (fail closed off-localhost)
+│   │   ├── config.py                   # App configuration, CORS allowlist & port 8250
 │   │   ├── db.py                       # SQLite database operations, schemas & queries
 │   │   ├── direct_marker.py            # Visual annotation overlay engine (ticks, crosses)
 │   │   ├── doc_parser.py               # Combined PDF splitter & DOCX/PDF rubric parser
@@ -286,8 +313,10 @@ Tallus/
 ├── Markers/
 │   ├── chinese_essay_marker.md         # Prompt specification for Chinese composition marking
 │   └── lower_sec_science_marker.md     # Prompt specification for Lower Sec Science marking
-├── tests/                              # Comprehensive test suite (24 test modules)
+├── .env.example                        # CORS + TALLUS_API_KEY template for non-local deploys
+├── tests/                              # Comprehensive test suite (24+ test modules)
 │   ├── test_api_endpoints.py           # API endpoint integration tests
+│   ├── test_security_hardening.py      # CORS allowlist, API auth & credential upload checks
 │   ├── test_auto_extraction.py         # OCR name extraction tests
 │   ├── test_batch_pipeline_resilience.py # Fault-tolerant batch processing tests
 │   ├── test_bulk_delete.py             # Bulk deletion & cascade cleanup tests

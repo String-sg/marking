@@ -27,14 +27,44 @@ def get_status():
     """Returns the current Google Classroom authentication and setup status."""
     return google_classroom.get_auth_status()
 
+# Cap uploaded OAuth client secrets (JSON) to limit abuse if the endpoint is exposed.
+_MAX_CREDENTIALS_BYTES = 64 * 1024
+
+
 @router.post("/upload-credentials")
 async def upload_credentials(file: UploadFile = File(...)):
-    """Uploads the client_secret.json from Google Cloud Console."""
+    """Uploads the client_secret.json from Google Cloud Console.
+
+    Requires API auth (router dependency). Rejects non-JSON / oversized uploads.
+    """
+    filename = (file.filename or "").strip().lower()
+    if filename and not filename.endswith(".json"):
+        raise HTTPException(status_code=400, detail="Credentials file must be a .json file.")
+
+    content_type = (file.content_type or "").split(";")[0].strip().lower()
+    if content_type and content_type not in {
+        "application/json",
+        "text/json",
+        "application/octet-stream",
+        "text/plain",
+    }:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported content type for credentials upload: {content_type}",
+        )
+
     try:
-        content_bytes = await file.read()
+        content_bytes = await file.read(_MAX_CREDENTIALS_BYTES + 1)
+        if len(content_bytes) > _MAX_CREDENTIALS_BYTES:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Credentials file too large (max {_MAX_CREDENTIALS_BYTES} bytes).",
+            )
         content_str = content_bytes.decode("utf-8")
         google_classroom.save_client_secret_json(content_str)
         return {"success": True, "message": "Credentials saved successfully."}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error uploading credentials: {e}")
         raise HTTPException(status_code=400, detail=str(e))
