@@ -1,7 +1,7 @@
 import base64
 import re
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import List, Dict, Any, Optional
 import docx
 import pymupdf
 from app.core.config import DEFAULT_VISION_MODEL, DEFAULT_OCR_NUM_CTX
